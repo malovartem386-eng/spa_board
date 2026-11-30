@@ -9,7 +9,7 @@
         <button class="tool-btn" @click="currentTool = 'circle'" :class="{ 'active': currentTool === 'circle' }">⚪</button>
         <button class="tool-btn" @click="currentTool = 'line'" :class="{ 'active': currentTool === 'line' }">📏</button>
         <button class="tool-btn" @click="currentTool = 'text'" :class="{ 'active': currentTool === 'text' }">📝</button>
-      </div> <!-- <--- ОБЯЗАТЕЛЬНО ЗАКРОЙ ЭТОТ БЛОК -->
+      </div> 
       
       <button class="btn" @click="$router.push('/boards')">← Назад к доскам</button>
     </div>
@@ -41,6 +41,7 @@ import { ref, onMounted } from 'vue'
 
 const canvasRef = ref(null)
 let ctx = null
+let socket = null
 
 // Массив для хранения фигур
 const shapes = ref([]) 
@@ -110,6 +111,30 @@ const drawAll = () => {
     }
   })
 }
+  // Подключаемся к WebSocket серверу
+  // Берем ID доски из URL (например, /board/123)
+  const boardId = window.location.pathname.split('/').pop()
+  socket = new WebSocket(`ws://localhost:8080?board=${boardId}`)
+
+  // Когда сервер присылает данные
+  socket.onmessage = (event) => {
+    const data = JSON.parse(event.data)
+    
+    // Если это начальная загрузка фигур
+    if (data.type === 'init') {
+      shapes.value = data.shapes
+      drawAll()
+    }
+    // Если кто-то нарисовал новую фигуру
+    else if (data.type === 'add_shape') {
+      shapes.value.push(data.shape)
+      drawAll()
+    }
+  }
+
+  socket.onopen = () => {
+    console.log('Подключено к WebSocket серверу!')
+  }
 
 // 2. НАЖАЛИ МЫШКУ
 const startDrawing = (e) => {
@@ -184,6 +209,12 @@ const stopDrawing = (e) => {
   }
   else if (currentTool.value === 'line') {
     shapes.value.push({ type: 'line', x1: startX, y1: startY, x2: endX, y2: endY })
+  }
+
+    // Отправляем фигуру на сервер (чтобы её увидели другие)
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    const newShape = shapes.value[shapes.value.length - 1] // Берем последнюю добавленную фигуру
+    socket.send(JSON.stringify({ type: 'add_shape', shape: newShape }))
   }
 
   // Перерисовываем с новой фигурой
